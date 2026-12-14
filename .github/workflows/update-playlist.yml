@@ -1,0 +1,55 @@
+
+name: Update Master IPTV
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '25 8 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  merge-playlists:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download playlists
+        run: |
+          curl -fL --retry 3 "https://iptv-org.github.io/iptv/index.m3u" -o worldwide.m3u
+          curl -fL --retry 3 "https://raw.githubusercontent.com/davkattun/pluto-tv-regions/main/output/m3u/pluto-us.m3u" -o pluto.m3u
+
+      - name: Merge playlists
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+
+          sources = ["worldwide.m3u", "pluto.m3u"]
+          merged = ["#EXTM3U"]
+
+          for source in sources:
+              content = Path(source).read_text(encoding="utf-8-sig")
+              if not content.lstrip().startswith("#EXTM3U"):
+                  raise ValueError(f"Invalid playlist: {source}")
+              for line in content.splitlines():
+                  if not line.startswith("#EXTM3U"):
+                      merged.append(line)
+
+          Path("master.m3u").write_text(
+              "\n".join(merged) + "\n",
+              encoding="utf-8"
+          )
+          PY
+
+      - name: Save master playlist
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add master.m3u
+          if ! git diff --cached --quiet; then
+            git commit -m "Update master IPTV playlist"
+            git push
+          fi
